@@ -3,8 +3,10 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -44,11 +46,19 @@ func Ask(c *gin.Context) {
 		return
 	}
 
+	userContent := req.Message
+	if strings.Contains(strings.ToLower(req.Message), "sales") {
+		salesData, err := fetchSalesData()
+		if err == nil {
+			userContent = req.Message + "\n\nHere is the sales data:\n" + salesData
+		}
+	}
+
 	body := openRouterRequest{
 		Model: "openrouter/free",
 		Messages: []openRouterMessage{
 			{Role: "system", Content: "You are a helpful AI assistant."},
-			{Role: "user", Content: req.Message},
+			{Role: "user", Content: userContent},
 		},
 	}
 
@@ -77,4 +87,19 @@ func Ask(c *gin.Context) {
 	}
 
 	c.String(http.StatusOK, orResp.Choices[0].Message.Content)
+}
+
+func fetchSalesData() (string, error) {
+	resp, err := http.Get("http://localhost:8080/sales")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+
+	return string(body), nil
 }
