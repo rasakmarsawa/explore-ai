@@ -1,0 +1,24 @@
+package main
+
+import (
+	"net/http"
+
+	"backend/handler"
+
+	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	_ = godotenv.Load()
+
+	r := gin.Default()
+
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	r.POST("/ask", handler.Ask)
+
+	_ = r.Run(":8080")
+}
