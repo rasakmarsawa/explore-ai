@@ -20,9 +20,10 @@ type openRouterToolCall struct {
 }
 
 type openRouterMessageTool struct {
-	Role      string               `json:"role"`
-	Content   string               `json:"content"`
-	ToolCalls []openRouterToolCall `json:"tool_calls"`
+	Role       string               `json:"role"`
+	Content    string               `json:"content"`
+	ToolCallID string               `json:"tool_call_id,omitempty"`
+	ToolCalls  []openRouterToolCall `json:"tool_calls"`
 }
 
 type openRouterToolDef struct {
@@ -31,8 +32,8 @@ type openRouterToolDef struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		Parameters  struct {
-			Type       string `json:"type"`
-			Properties any    `json:"properties"`
+			Type       string   `json:"type"`
+			Properties any      `json:"properties"`
 			Required   []string `json:"required"`
 		} `json:"parameters"`
 	} `json:"function"`
@@ -59,8 +60,6 @@ func AskWithTools(c *gin.Context) {
 		return
 	}
 
-	log.Printf("[ask_with_tools] received message: %s", req.Message)
-
 	apiKey := os.Getenv("OPENROUTER_API_KEY")
 	if apiKey == "" {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "OPENROUTER_API_KEY not set"})
@@ -74,16 +73,16 @@ func AskWithTools(c *gin.Context) {
 				Name        string `json:"name"`
 				Description string `json:"description"`
 				Parameters  struct {
-					Type       string `json:"type"`
-					Properties any    `json:"properties"`
+					Type       string   `json:"type"`
+					Properties any      `json:"properties"`
 					Required   []string `json:"required"`
 				} `json:"parameters"`
 			}{
 				Name:        "get_sales",
 				Description: "Get sales data rows",
 				Parameters: struct {
-					Type       string `json:"type"`
-					Properties any    `json:"properties"`
+					Type       string   `json:"type"`
+					Properties any      `json:"properties"`
 					Required   []string `json:"required"`
 				}{
 					Type:       "object",
@@ -107,6 +106,8 @@ func AskWithTools(c *gin.Context) {
 			return
 		}
 
+		log.Printf("[ask_with_tools] iteration %d: content_len=%d tool_calls=%d", i, len(msg.Content), len(msg.ToolCalls))
+
 		if len(msg.ToolCalls) == 0 {
 			finalContent = msg.Content
 			break
@@ -122,12 +123,19 @@ func AskWithTools(c *gin.Context) {
 				rows := generateSalesRows()
 				rowsJSON, _ := json.Marshal(rows)
 				toolResults = append(toolResults, openRouterMessageTool{
-					Role:    "tool",
-					Content: string(rowsJSON),
+					Role:       "tool",
+					Content:    string(rowsJSON),
+					ToolCallID: tc.ID,
 				})
 			}
 		}
 		messages = append(messages, toolResults...)
+	}
+
+	if finalContent == "" {
+		log.Printf("[ask_with_tools] no final content returned")
+		c.JSON(http.StatusBadGateway, gin.H{"error": "no final content from OpenRouter"})
+		return
 	}
 
 	c.String(http.StatusOK, finalContent)
