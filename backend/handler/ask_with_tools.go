@@ -20,8 +20,8 @@ type openRouterToolCall struct {
 }
 
 type openRouterMessageTool struct {
-	Role      string             `json:"role"`
-	Content   string             `json:"content"`
+	Role      string               `json:"role"`
+	Content   string               `json:"content"`
 	ToolCalls []openRouterToolCall `json:"tool_calls"`
 }
 
@@ -99,16 +99,41 @@ func AskWithTools(c *gin.Context) {
 		{Role: "user", Content: req.Message},
 	}
 
-	finalContent, err := callOpenRouterWithTools(apiKey, messages, tools)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-		return
+	finalContent := ""
+	for i := 0; i < 10; i++ {
+		msg, err := callOpenRouterWithTools(apiKey, messages, tools)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+
+		if len(msg.ToolCalls) == 0 {
+			finalContent = msg.Content
+			break
+		}
+
+		log.Printf("[ask_with_tools] tool calls requested: %d", len(msg.ToolCalls))
+		messages = append(messages, msg)
+
+		toolResults := []openRouterMessageTool{}
+		for _, tc := range msg.ToolCalls {
+			log.Printf("[ask_with_tools] executing tool: %s", tc.Function.Name)
+			if tc.Function.Name == "get_sales" {
+				rows := generateSalesRows()
+				rowsJSON, _ := json.Marshal(rows)
+				toolResults = append(toolResults, openRouterMessageTool{
+					Role:    "tool",
+					Content: string(rowsJSON),
+				})
+			}
+		}
+		messages = append(messages, toolResults...)
 	}
 
 	c.String(http.StatusOK, finalContent)
 }
 
-func callOpenRouterWithTools(apiKey string, messages []openRouterMessageTool, tools []openRouterToolDef) (string, error) {
+func callOpenRouterWithTools(apiKey string, messages []openRouterMessageTool, tools []openRouterToolDef) (openRouterMessageTool, error) {
 	body := openRouterRequestTools{
 		Model:    "openrouter/free",
 		Messages: messages,
@@ -123,41 +148,18 @@ func callOpenRouterWithTools(apiKey string, messages []openRouterMessageTool, to
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return "", err
+		return openRouterMessageTool{}, err
 	}
 	defer resp.Body.Close()
 
 	var orResp openRouterResponseTools
 	if err := json.NewDecoder(resp.Body).Decode(&orResp); err != nil {
-		return "", err
+		return openRouterMessageTool{}, err
 	}
 
 	if len(orResp.Choices) == 0 {
-		return "", nil
+		return openRouterMessageTool{}, nil
 	}
 
-	msg := orResp.Choices[0].Message
-
-	if len(msg.ToolCalls) > 0 {
-		log.Printf("[ask_with_tools] tool calls requested: %d", len(msg.ToolCalls))
-		toolResults := []openRouterMessageTool{}
-		for _, tc := range msg.ToolCalls {
-			log.Printf("[ask_with_tools] executing tool: %s", tc.Function.Name)
-			if tc.Function.Name == "get_sales" {
-				rows := generateSalesRows()
-				rowsJSON, _ := json.Marshal(rows)
-				toolResults = append(toolResults, openRouterMessageTool{
-					Role:    "tool",
-					Content: string(rowsJSON),
-				})
-			}
-		}
-
-		allMessages := append(append([]openRouterMessageTool{}, messages...), msg)
-		allMessages = append(allMessages, toolResults...)
-
-		return callOpenRouterWithTools(apiKey, allMessages, tools)
-	}
-
-	return msg.Content, nil
+	return orResp.Choices[0].Message, nil
 }
