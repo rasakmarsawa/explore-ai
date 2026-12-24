@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 
@@ -57,6 +58,8 @@ func AskWithTools(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
+
+	log.Printf("[ask_with_tools] received message: %s", req.Message)
 
 	apiKey := os.Getenv("OPENROUTER_API_KEY")
 	if apiKey == "" {
@@ -136,8 +139,10 @@ func callOpenRouterWithTools(apiKey string, messages []openRouterMessageTool, to
 	msg := orResp.Choices[0].Message
 
 	if len(msg.ToolCalls) > 0 {
+		log.Printf("[ask_with_tools] tool calls requested: %d", len(msg.ToolCalls))
 		toolResults := []openRouterMessageTool{}
 		for _, tc := range msg.ToolCalls {
+			log.Printf("[ask_with_tools] executing tool: %s", tc.Function.Name)
 			if tc.Function.Name == "get_sales" {
 				rows := generateSalesRows()
 				rowsJSON, _ := json.Marshal(rows)
