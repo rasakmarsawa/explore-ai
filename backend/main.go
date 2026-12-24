@@ -20,6 +20,7 @@ func main() {
 
 	r.POST("/ask", handler.Ask)
 	r.GET("/sales", handler.Sales)
+	r.POST("/ask_with_tools", handler.AskWithTools)
 
 	_ = r.Run(":8080")
 }

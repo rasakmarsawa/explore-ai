@@ -98,3 +98,42 @@ Returns hardcoded sales rows.
 | sales_total | number | Sales total |
 
 **Response status:** `200 OK`
+
+---
+
+## POST /ask_with_tools
+Same as `/ask`, but uses OpenRouter tool calling. If the AI requests a tool call (e.g., `get_sales`), the backend executes the tool directly in-process (without hitting the HTTP API) and feeds the result back to OpenRouter for the final answer.
+
+**Method:** `POST`
+
+**Request body:**
+```json
+{
+  "message": "Show me the sales data."
+}
+```
+
+| Parameter | Type   | Required | Description               |
+|-----------|--------|----------|---------------------------|
+| message   | string | Yes      | User message to forward   |
+
+**Behavior:**
+1. Sends the message to OpenRouter with a `get_sales` tool definition.
+2. If OpenRouter returns `tool_calls`, the backend executes the matching tool directly (e.g., `generateSalesRows()` for `get_sales`) without making an HTTP call to `/sales`.
+3. The tool result is sent back to OpenRouter as a follow-up message.
+4. The final answer from OpenRouter is returned.
+
+**Request headers:**
+| Header           | Value                       |
+|------------------|-----------------------------|
+| Content-Type     | application/json            |
+
+**Response body:** plain text containing the final assistant message from OpenRouter.
+
+**Response status:**
+- `200 OK` — returns the assistant message text
+- `400 Bad Request` — invalid request body
+- `500 Internal Server Error` — `OPENROUTER_API_KEY` not set
+- `502 Bad Gateway` — upstream request failed or no choices returned
+
+**Environment variable required:** `OPENROUTER_API_KEY`
